@@ -28,9 +28,11 @@ import { caseQueryKeys } from '../../queries/cases/caseQueryKeys';
 import { useGetCaseByIdQuery } from '../../queries/cases/useGetCaseByIdQuery';
 import {
   AUTHORITY_OPTIONS,
+  BHK_OPTIONS,
   DIRECTIONS,
   METER_OPTIONS,
   OCCUPIED_BY_OPTIONS,
+  PROPERTY_SUBTYPE_OPTIONS,
   PROPERTY_TYPE_OPTIONS,
   SiteVisitData,
   SiteVisitFormValues,
@@ -105,6 +107,8 @@ export default function SiteVisitScreen({ route, navigation }: Props) {
     reValidateMode: 'onChange',
   });
   const { control, reset, handleSubmit, getValues, watch } = form;
+  const propertySubType = useWatch({ control, name: 'propertySubType' });
+  const isFlat = propertySubType === 'Flat / Apartment' || propertySubType === 'Builder Floor';
 
   // Pick the newer of the phone draft and what the server has, once per case.
   useEffect(() => {
@@ -359,6 +363,13 @@ export default function SiteVisitScreen({ route, navigation }: Props) {
               <FormChipSelect control={control} name="typeOfProperty" label="Type of property" options={PROPERTY_TYPE_OPTIONS} required />
               <FormChipSelect
                 control={control}
+                name="propertySubType"
+                label="House or flat?"
+                options={PROPERTY_SUBTYPE_OPTIONS}
+                helperText="For a flat or builder floor, fill in the building details below"
+              />
+              <FormChipSelect
+                control={control}
                 name="structureTypes"
                 label="Structure type"
                 options={STRUCTURE_OPTIONS}
@@ -374,6 +385,48 @@ export default function SiteVisitScreen({ route, navigation }: Props) {
                 maxLength={4}
               />
             </SectionCard>
+
+            {isFlat ? (
+              <SectionCard title="Flat / apartment details" icon="home-group">
+                <FormChipSelect control={control} name="building.bhk" label="BHK" options={BHK_OPTIONS} />
+                <View style={styles.twoCol}>
+                  <View style={styles.col}>
+                    <FormTextInput
+                      control={control}
+                      name="building.totalFloors"
+                      label="Total floors in building"
+                      placeholder="e.g. 12"
+                      keyboardType="number-pad"
+                      maxLength={3}
+                    />
+                  </View>
+                  <View style={styles.col}>
+                    <FormTextInput
+                      control={control}
+                      name="building.flatsPerFloor"
+                      label="Flats per floor"
+                      placeholder="e.g. 4"
+                      keyboardType="number-pad"
+                      maxLength={3}
+                    />
+                  </View>
+                </View>
+                <FormTextInput
+                  control={control}
+                  name="building.flatFloor"
+                  label="This flat is on floor"
+                  placeholder="e.g. 5th Floor"
+                />
+                <View style={styles.twoCol}>
+                  <View style={styles.col}>
+                    <FormTextInput control={control} name="building.flatNumber" label="Flat / unit no." placeholder="e.g. 302" />
+                  </View>
+                  <View style={styles.col}>
+                    <FormTextInput control={control} name="building.towerOrBlock" label="Tower / block" placeholder="e.g. Tower B" />
+                  </View>
+                </View>
+              </SectionCard>
+            ) : null}
 
             <SectionCard title="Boundaries (as per site)" icon="compass-outline">
               {DIRECTIONS.map(direction => (

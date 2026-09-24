@@ -81,6 +81,15 @@ export const buildDefaultValues = (item: Case): SiteVisitFormValues => ({
   structureTypes: [],
   ageOfProperty: '',
   typeOfProperty: item.propertyType ? PROPERTY_TYPE_LABEL[item.propertyType] : '',
+  propertySubType: '',
+  building: {
+    bhk: '',
+    totalFloors: '',
+    flatsPerFloor: '',
+    flatFloor: '',
+    flatNumber: '',
+    towerOrBlock: '',
+  },
   boundaries: { east: '', west: '', north: '', south: '' },
   dimensions: { east: '', west: '', north: '', south: '' },
   roadWidth: '',
@@ -104,6 +113,7 @@ export const buildInitialValues = (item: Case): SiteVisitFormValues => {
     ...saved,
     boundaries: { ...defaults.boundaries, ...(saved.boundaries ?? {}) },
     dimensions: { ...defaults.dimensions, ...(saved.dimensions ?? {}) },
+    building: { ...defaults.building, ...(saved.building ?? {}) },
     floors: Array.isArray(saved.floors) ? saved.floors : defaults.floors,
     structureTypes: Array.isArray(saved.structureTypes)
       ? saved.structureTypes

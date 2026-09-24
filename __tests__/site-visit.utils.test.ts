@@ -60,6 +60,38 @@ describe('buildInitialValues', () => {
     expect(values.personMetName).toBe('Subhang');
     expect(values.boundaries).toEqual({ east: 'House of Girisa Misra', west: '', north: '', south: '' });
   });
+
+  it('defaults the flat/apartment fields and merges a partially saved building object', () => {
+    expect(buildDefaultValues(baseCase).building).toEqual({
+      bhk: '',
+      totalFloors: '',
+      flatsPerFloor: '',
+      flatFloor: '',
+      flatNumber: '',
+      towerOrBlock: '',
+    });
+
+    const values = buildInitialValues({
+      ...baseCase,
+      report: {
+        id: 'v1',
+        status: 'DRAFT',
+        siteVisit: {
+          propertySubType: 'Flat / Apartment',
+          building: { bhk: '2 BHK', totalFloors: '12' },
+        },
+      },
+    });
+    expect(values.propertySubType).toBe('Flat / Apartment');
+    expect(values.building).toEqual({
+      bhk: '2 BHK',
+      totalFloors: '12',
+      flatsPerFloor: '',
+      flatFloor: '',
+      flatNumber: '',
+      towerOrBlock: '',
+    });
+  });
 });
 
 describe('toValuationPayload', () => {

@@ -46,6 +46,41 @@ export const FLOOR_OPTIONS = [
   'Second Floor',
   'Third Floor',
   'Fourth Floor',
+  'Fifth Floor',
+  'Sixth Floor',
+  'Seventh Floor',
+  'Eighth Floor',
+  'Ninth Floor',
+  'Tenth Floor',
+  'Eleventh Floor',
+  'Twelfth Floor',
+  'Thirteenth Floor',
+  'Fourteenth Floor',
+  'Fifteenth Floor',
+] as const;
+
+/**
+ * Whether the visited unit is a standalone house or one unit in a shared
+ * building — the paper form only had "Residential", which doesn't say
+ * whether "floors" below means the whole house or just one flat inside a
+ * building with floors and flats the engineer doesn't own.
+ */
+export const PROPERTY_SUBTYPE_OPTIONS = [
+  'Independent House',
+  'Flat / Apartment',
+  'Builder Floor',
+  'Row House / Villa',
+  'Plot',
+] as const;
+
+/** Standard Indian real-estate shorthand, expected on any flat/apartment valuation. */
+export const BHK_OPTIONS = [
+  '1 RK',
+  '1 BHK',
+  '2 BHK',
+  '3 BHK',
+  '4 BHK',
+  '4+ BHK',
 ] as const;
 
 const optionalText = z.string().trim().optional().default('');
@@ -121,6 +156,21 @@ export const siteVisitSchema = z.object({
       'Year of construction, e.g. 2010',
     ),
   typeOfProperty: z.string().min(1, 'Select the type of property'),
+  propertySubType: optionalText,
+
+  /**
+   * Only meaningful (and only shown in the app) for a Flat/Apartment or
+   * Builder Floor — the building's own facts, as distinct from `floors`
+   * below, which is the room-by-room layout of the unit actually visited.
+   */
+  building: z.object({
+    bhk: optionalText,
+    totalFloors: optionalCount,
+    flatsPerFloor: optionalCount,
+    flatFloor: optionalText,
+    flatNumber: optionalText,
+    towerOrBlock: optionalText,
+  }),
 
   boundaries: z.object({
     east: optionalText,
