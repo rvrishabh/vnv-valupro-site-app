@@ -13,7 +13,7 @@ import {
   View,
 } from 'react-native';
 import { Camera, CameraApi } from 'react-native-camera-kit';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import { captureRef } from 'react-native-view-shot';
 import { AppButton } from '../../components/AppButton';
@@ -23,7 +23,7 @@ import { useLiveLocation } from '../../hooks/useLiveLocation';
 import { AppStackParamList } from '../../navigation/types';
 import { capturedPhotoStore } from '../../stores/capturedPhotoStore';
 import { darkColors } from '../../theme/colors';
-import { requestCameraPermission, requestLocationPermission } from '../../utils/permissions';
+import { requestGeoCameraPermissions } from '../../utils/permissions';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'GeoCamera'>;
 
@@ -77,6 +77,7 @@ export default function GeoCameraScreen(props: Props) {
 function GeoCameraScreenContent({ route, navigation }: Props) {
   const { valuationId, remaining } = route.params;
   const { width: screenWidth } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
 
   const [permission, setPermission] = useState<'pending' | 'granted' | 'denied'>('pending');
   const [flash, setFlash] = useState<FlashMode>('auto');
@@ -96,11 +97,7 @@ function GeoCameraScreenContent({ route, navigation }: Props) {
 
   useEffect(() => {
     (async () => {
-      const [camera, gps] = await Promise.all([
-        requestCameraPermission(),
-        requestLocationPermission(),
-      ]);
-      setPermission(camera && gps ? 'granted' : 'denied');
+      setPermission((await requestGeoCameraPermissions()) ? 'granted' : 'denied');
     })();
   }, []);
 
@@ -144,6 +141,9 @@ function GeoCameraScreenContent({ route, navigation }: Props) {
 
       const outputWidth = Math.min(OUTPUT_MAX_WIDTH, shot.width || OUTPUT_MAX_WIDTH);
       const uri = await captureRef(compositeRef, {
+        // Files with the library's default name are deleted when the app closes,
+        // which would lose a photo still waiting for signal.
+        fileName: `site-${stamp.takenAt.getTime()}-`,
         format: 'jpg',
         quality: 0.85,
         result: 'tmpfile',
@@ -178,7 +178,8 @@ function GeoCameraScreenContent({ route, navigation }: Props) {
           onPress={() => navigation.goBack()}
           hitSlop={12}
           accessibilityLabel="Close camera"
-          style={[styles.roundButton, styles.permissionClose]}
+          // Absolutely positioned, so SafeAreaView's padding does not move it.
+          style={[styles.roundButton, styles.permissionClose, { top: insets.top + 14 }]}
         >
           <MaterialCommunityIcons name="close" size={24} color="#FFFFFF" />
         </Pressable>
@@ -514,7 +515,6 @@ const styles = StyleSheet.create({
   },
   permissionClose: {
     position: 'absolute',
-    top: 14,
     left: 14,
   },
   permissionTitle: {

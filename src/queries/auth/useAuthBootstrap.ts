@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { refreshSession } from '../../services/api/client';
+import { isSessionRejected, refreshSession } from '../../services/api/client';
 import { authStore } from '../../stores/authStore';
 
 /**
@@ -20,13 +20,10 @@ export const bootstrapAuthSession = async () => {
     const session = await refreshSession();
     await authStore.setAuthenticated(session);
   } catch (error) {
-    // Offline at launch: keep the stored session rather than signing the
-    // engineer out in the field; the interceptor retries the refresh on the
-    // first request that gets a 401.
-    const isNetworkError =
-      (error as { isAxiosError?: boolean; response?: unknown })?.isAxiosError &&
-      !(error as { response?: unknown }).response;
-    if (isNetworkError) {
+    // Offline, or the server is not up yet: keep the stored session rather
+    // than signing the engineer out in the field; the interceptor retries the
+    // refresh on the first request that gets a 401.
+    if (!isSessionRejected(error)) {
       await authStore.setUser(currentState.user);
       authStore.markAuthenticatedOffline();
       return;

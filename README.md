@@ -19,6 +19,27 @@ pnpm typecheck
 
 On a real phone, `API_BASE_URL` must be reachable from the device (LAN IP or deployed URL, not `localhost`).
 
+## Android release signing
+
+Release builds are signed with your own key when `android/keystore.properties` exists, and with the public debug key otherwise (Google Play rejects the debug key).
+
+1. Create the key once. `keytool` asks for a password:
+
+   ```bash
+   keytool -genkeypair -v -storetype PKCS12 -keystore android/release.keystore -alias vnv-release -keyalg RSA -keysize 2048 -validity 10000
+   ```
+
+2. Create `android/keystore.properties`. `storeFile` is relative to `android/`:
+
+   ```properties
+   storeFile=release.keystore
+   storePassword=...
+   keyAlias=vnv-release
+   keyPassword=...
+   ```
+
+Both files are git-ignored. Keep a backup of them outside this computer: without the key, installed apps can't be updated. A phone that has a build signed with a different key must uninstall it first, which deletes any drafts not yet sent.
+
 ## Flow and backend endpoints
 
 | Step | App | Backend (`vnv-valupro-backend`) |

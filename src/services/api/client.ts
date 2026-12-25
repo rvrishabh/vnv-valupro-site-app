@@ -101,6 +101,24 @@ export const getApiErrorMessage = (
   return fallback;
 };
 
+const NO_SESSION_MESSAGE = 'No refresh session';
+
+/**
+ * True only when the session itself is gone: there is no refresh token, or the
+ * server looked at it and refused. A dropped connection, a timeout or a server
+ * that is still waking up says nothing about the session, and must not sign an
+ * engineer out in the field.
+ */
+export const isSessionRejected = (error: unknown): boolean => {
+  const status = (error as AxiosError)?.response?.status;
+  return (
+    status === 400 ||
+    status === 401 ||
+    status === 403 ||
+    (error instanceof Error && error.message === NO_SESSION_MESSAGE)
+  );
+};
+
 /**
  * Mobile refresh sends the refresh token in the body (the web portal uses a
  * cookie). The backend re-checks that the account is still active/approved,
@@ -109,7 +127,7 @@ export const getApiErrorMessage = (
 export const refreshSession = async (): Promise<AuthResponse> => {
   const refreshToken = await getRefreshToken();
   if (!refreshToken) {
-    throw new Error('No refresh session');
+    throw new Error(NO_SESSION_MESSAGE);
   }
 
   const { data } = await authlessClient.post<ApiEnvelope<AuthResponse>>(
@@ -182,12 +200,14 @@ apiClient.interceptors.response.use(
         ...(originalRequest.headers ?? {}),
         Authorization: `Bearer ${nextAccessToken}`,
       };
-      return apiClient(originalRequest);
     } catch (refreshError) {
-      await clearSession();
-      onAuthFailureHandler?.();
+      if (isSessionRejected(refreshError)) {
+        await clearSession();
+        onAuthFailureHandler?.();
+      }
       return Promise.reject(refreshError);
     }
+    return apiClient(originalRequest);
   },
 );
 

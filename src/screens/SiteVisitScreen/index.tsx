@@ -5,6 +5,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Control, FieldErrors, useForm, useWatch } from 'react-hook-form';
 import {
   Alert,
+  AppState,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -44,6 +45,7 @@ import {
   getSiteVisitDraft,
   setSiteVisitDraft,
 } from '../../services/storage/siteVisitDraftStorage';
+import { pendingPhotoStore, usePendingPhotos } from '../../stores/pendingPhotoStore';
 import { darkColors } from '../../theme/colors';
 import { MIN_SITE_VISIT_PHOTOS, ValuationPhoto } from '../../types/site-visit.types';
 import { formatDisplayDateTime, todayIsoDate } from '../../utils/date.utils';
@@ -91,15 +93,23 @@ const PlotAreaHint = ({ control }: { control: Control<SiteVisitFormValues> }) =>
 export default function SiteVisitScreen({ route, navigation }: Props) {
   const { caseId } = route.params;
   const queryClient = useQueryClient();
-  const { data: item, isLoading, isError, error, refetch } = useGetCaseByIdQuery(caseId);
+  const { data: item, isLoading, error, refetch } = useGetCaseByIdQuery(caseId);
   const save = useSaveSiteVisitMutation();
   const scrollRef = useRef<ScrollView>(null);
+  const submittedRef = useRef(false);
   const [ready, setReady] = useState(false);
   const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
   const [photoError, setPhotoError] = useState<string | undefined>();
 
   const editable = item ? isVisitEditable(item) : false;
   const valuationId = item?.report?.id;
+  const unsentPhotos = usePendingPhotos(valuationId ?? '').length;
+
+  useEffect(() => {
+    if (!unsentPhotos) {
+      setPhotoError(undefined);
+    }
+  }, [unsentPhotos]);
 
   const form = useForm<SiteVisitFormValues, unknown, SiteVisitData>({
     resolver: zodResolver(siteVisitSchema),
@@ -139,21 +149,36 @@ export default function SiteVisitScreen({ route, navigation }: Props) {
       return;
     }
     let handle: ReturnType<typeof setTimeout> | undefined;
+    const saveNow = () => {
+      if (!handle) {
+        return;
+      }
+      clearTimeout(handle);
+      handle = undefined;
+      // Submitting removed the draft; do not bring it back.
+      if (submittedRef.current) {
+        return;
+      }
+      const savedAt = new Date().toISOString();
+      setSiteVisitDraft(caseId, getValues())
+        .then(() => setDraftSavedAt(savedAt))
+        .catch(() => undefined);
+    };
     const subscription = watch(() => {
       if (handle) {
         clearTimeout(handle);
       }
-      handle = setTimeout(() => {
-        const savedAt = new Date().toISOString();
-        setSiteVisitDraft(caseId, getValues())
-          .then(() => setDraftSavedAt(savedAt))
-          .catch(() => undefined);
-      }, AUTOSAVE_DELAY_MS);
+      handle = setTimeout(saveNow, AUTOSAVE_DELAY_MS);
+    });
+    // Leaving the form or the app must not drop what was typed a moment ago.
+    const appState = AppState.addEventListener('change', next => {
+      if (next !== 'active') {
+        saveNow();
+      }
     });
     return () => {
-      if (handle) {
-        clearTimeout(handle);
-      }
+      saveNow();
+      appState.remove();
       subscription.unsubscribe();
     };
   }, [ready, editable, watch, getValues, caseId]);
@@ -181,6 +206,14 @@ export default function SiteVisitScreen({ route, navigation }: Props) {
     if (!item || !valuationId) {
       return;
     }
+    const unsent = pendingPhotoStore.get(valuationId).length;
+    if (unsent) {
+      const message = `${unsent} photo${unsent === 1 ? ' has' : 's have'} not reached the office yet. Wait for the upload, retry or remove ${unsent === 1 ? 'it' : 'them'}, then submit.`;
+      setPhotoError(message);
+      Toast.error(`${unsent} photo${unsent === 1 ? '' : 's'} not uploaded yet`);
+      scrollRef.current?.scrollTo({ y: 0, animated: true });
+      return;
+    }
     const photos = sitePhotoCount();
     if (photos < MIN_SITE_VISIT_PHOTOS) {
       setPhotoError(`Add at least ${MIN_SITE_VISIT_PHOTOS} site photos (${photos} added).`);
@@ -201,6 +234,7 @@ export default function SiteVisitScreen({ route, navigation }: Props) {
               { item, valuationId, values, final: true },
               {
                 onSuccess: () => {
+                  submittedRef.current = true;
                   Toast.success('Site visit submitted');
                   navigation.popToTop();
                 },
@@ -237,7 +271,8 @@ export default function SiteVisitScreen({ route, navigation }: Props) {
     );
   }
 
-  if (isError || !item) {
+  // A failed refresh must not take the form away from an engineer with no signal.
+  if (!item) {
     return (
       <View style={styles.flex}>
         <ScreenHeader title="Site visit" />

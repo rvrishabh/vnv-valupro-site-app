@@ -33,3 +33,14 @@ export const requestCameraPermission = async () => {
   }
   return Boolean(await cameraKitModule?.checkDeviceCameraAuthorizationStatus());
 };
+
+/**
+ * Both permissions the geo-tagging camera needs. Asked one after the other:
+ * Android shows a single permission dialog at a time and refuses a request
+ * made while another is still open, so asking together always lost one.
+ */
+export const requestGeoCameraPermissions = async () => {
+  const camera = await requestCameraPermission();
+  const location = await requestLocationPermission();
+  return camera && location;
+};

@@ -23,6 +23,7 @@ import { AppStackParamList } from '../../../navigation/types';
 import { useGetValuationPhotosQuery } from '../../../queries/cases/useGetValuationPhotosQuery';
 import { capturedPhotoStore } from '../../../stores/capturedPhotoStore';
 import { authGlass } from '../../../theme/glassSurface';
+import { pendingPhotoStore, PendingUpload, usePendingPhotos } from '../../../stores/pendingPhotoStore';
 import { darkColors } from '../../../theme/colors';
 import {
   LocalPhoto,
@@ -33,11 +34,10 @@ import {
 
 const TILE_GAP = 8;
 
-type PendingUpload = LocalPhoto & {
-  key: string;
-  status: 'uploading' | 'failed';
-  error?: string;
-};
+// Uploads run one at a time: parallel multipart uploads on a weak site
+// connection mostly just time out together. Shared, so that leaving the form
+// and coming back does not start a second line.
+let uploadQueue: Promise<void> = Promise.resolve();
 
 type SitePhotosSectionProps = {
   valuationId: string;
@@ -49,7 +49,7 @@ export function SitePhotosSection({ valuationId, readOnly, error }: SitePhotosSe
   const { data: photos = [], isLoading } = useGetValuationPhotosQuery(valuationId);
   const upload = useUploadSitePhotoMutation();
   const remove = useDeleteSitePhotoMutation();
-  const [pending, setPending] = useState<PendingUpload[]>([]);
+  const pending = usePendingPhotos(valuationId);
   // Explicit square size: percentage width + aspectRatio inside a wrapping row
   // lets Yoga squash later rows, which pushed the icon down in the second row.
   const [gridWidth, setGridWidth] = useState(0);
@@ -63,28 +63,22 @@ export function SitePhotosSection({ valuationId, readOnly, error }: SitePhotosSe
   const remaining = Math.max(0, MAX_SITE_VISIT_PHOTOS - used);
 
   const uploadOne = async (item: PendingUpload) => {
-    setPending(list =>
-      list.map(p => (p.key === item.key ? { ...p, status: 'uploading', error: undefined } : p)),
-    );
     try {
       await upload.mutateAsync({ valuationId, photo: item });
-      setPending(list => list.filter(p => p.key !== item.key));
+      pendingPhotoStore.remove(valuationId, item.key);
     } catch (uploadError) {
-      setPending(list =>
-        list.map(p =>
-          p.key === item.key
-            ? { ...p, status: 'failed', error: (uploadError as Error).message }
-            : p,
-        ),
+      pendingPhotoStore.setStatus(
+        valuationId,
+        item.key,
+        'failed',
+        (uploadError as Error).message,
       );
     }
   };
 
-  // Uploads run one at a time: parallel multipart uploads on a weak site
-  // connection mostly just time out together.
-  const queue = useRef(Promise.resolve());
-  const uploadOneRef = useRef(uploadOne);
-  uploadOneRef.current = uploadOne;
+  const queueUpload = (item: PendingUpload) => {
+    uploadQueue = uploadQueue.then(() => uploadOne(item));
+  };
 
   const enqueue = (photo: LocalPhoto) => {
     const item: PendingUpload = {
@@ -92,8 +86,8 @@ export function SitePhotosSection({ valuationId, readOnly, error }: SitePhotosSe
       key: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       status: 'uploading',
     };
-    setPending(list => [...list, item]);
-    queue.current = queue.current.then(() => uploadOneRef.current(item));
+    pendingPhotoStore.add(valuationId, item);
+    queueUpload(item);
   };
   const enqueueRef = useRef(enqueue);
   enqueueRef.current = enqueue;
@@ -138,13 +132,18 @@ export function SitePhotosSection({ valuationId, readOnly, error }: SitePhotosSe
     });
   };
 
-  const retryAll = () => {
-    pending
-      .filter(p => p.status === 'failed')
-      .forEach(item => {
-        queue.current = queue.current.then(() => uploadOneRef.current(item));
-      });
+  const retry = (item: PendingUpload) => {
+    // Read the live status: a second tap can arrive before the redraw, and
+    // must not send the same photo twice.
+    const current = pendingPhotoStore.get(valuationId).find(p => p.key === item.key);
+    if (current?.status !== 'failed') {
+      return;
+    }
+    pendingPhotoStore.setStatus(valuationId, item.key, 'uploading');
+    queueUpload(item);
   };
+
+  const retryAll = () => pending.forEach(retry);
 
   const openCamera = () => {
     if (remaining === 0) {
@@ -211,7 +210,7 @@ export function SitePhotosSection({ valuationId, readOnly, error }: SitePhotosSe
               key={item.key}
               style={[styles.tile, tileSize]}
               disabled={item.status !== 'failed'}
-              onPress={() => uploadOne(item)}
+              onPress={() => retry(item)}
               accessibilityLabel={item.status === 'failed' ? 'Retry upload' : 'Uploading photo'}
             >
               <Image source={{ uri: item.uri }} style={[styles.image, styles.imageDimmed]} />
@@ -229,7 +228,7 @@ export function SitePhotosSection({ valuationId, readOnly, error }: SitePhotosSe
                 <Pressable
                   style={styles.dismiss}
                   hitSlop={8}
-                  onPress={() => setPending(list => list.filter(p => p.key !== item.key))}
+                  onPress={() => pendingPhotoStore.remove(valuationId, item.key)}
                   accessibilityLabel="Discard photo"
                 >
                   <MaterialCommunityIcons name="close" size={14} color="#FFFFFF" />
@@ -271,7 +270,7 @@ export function SitePhotosSection({ valuationId, readOnly, error }: SitePhotosSe
         <View style={styles.failedRow}>
           <Text style={[styles.error, styles.failedText]}>
             {pending.filter(p => p.status === 'failed').length} photo(s) not uploaded —{' '}
-            {pending.find(p => p.status === 'failed')?.error ?? 'upload failed'}. Tap a photo to
+            {(pending.find(p => p.status === 'failed')?.error ?? 'upload failed').replace(/\.$/, '')}. Tap a photo to
             retry.
           </Text>
           <TouchableOpacity

@@ -1,0 +1,4 @@
+<resources>
+    <!-- Navy of the logo artwork, so the launcher can crop the icon to any shape. -->
+    <color name="ic_launcher_background">#061533</color>
+</resources>

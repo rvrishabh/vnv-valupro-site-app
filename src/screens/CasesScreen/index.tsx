@@ -178,7 +178,7 @@ export default function CasesScreen() {
 
       {isLoading ? (
         <CaseListSkeleton />
-      ) : isError ? (
+      ) : isError && cases.length === 0 ? (
         <EmptyState
           icon="cloud-off-outline"
           title="Could not load your cases"

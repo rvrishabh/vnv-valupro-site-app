@@ -52,7 +52,7 @@ const openMaps = (address: string) => {
 
 export default function CaseDetailScreen({ route, navigation }: Props) {
   const { caseId } = route.params;
-  const { data: item, isLoading, isError, error, refetch, isRefetching } =
+  const { data: item, isLoading, error, refetch, isRefetching } =
     useGetCaseByIdQuery(caseId);
   const startVisit = useStartVisitMutation();
   
@@ -72,7 +72,9 @@ export default function CaseDetailScreen({ route, navigation }: Props) {
     );
   }
 
-  if (isError || !item || !stage) {
+  // A failed refresh keeps the case already on screen; only a case that never
+  // loaded is an error.
+  if (!item || !stage) {
     return (
       <View style={styles.flex}>
         <ScreenHeader title="Case" />
