@@ -13,6 +13,26 @@ if [[ -z "$UDID" ]]; then
 fi
 
 xcrun simctl boot "$UDID" 2>/dev/null || true   # already booted is fine
-open -a Simulator --args -CurrentDeviceUDID "$UDID"
 
-exec npx react-native run-ios --udid "$UDID" "$@"
+SIMULATOR_APP="$(xcode-select -p)/Applications/Simulator.app"
+if [[ -d "$SIMULATOR_APP" ]]; then
+  open "$SIMULATOR_APP" --args -CurrentDeviceUDID "$UDID"
+  exec npx react-native run-ios --udid "$UDID" "$@"
+fi
+
+# Xcode 27 replaced Simulator.app with DeviceHub.app, and `react-native run-ios`
+# still opens Simulator.app, so build, install and launch directly.
+# Metro is not started here: run `pnpm start` in another terminal.
+# Extra arguments go to xcodebuild on this path.
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+DERIVED="$ROOT/ios/build/DerivedData"
+APP="$DERIVED/Build/Products/Debug-iphonesimulator/vnvsiteapp.app"
+
+open "$(xcode-select -p)/../Applications/DeviceHub.app"
+
+xcodebuild -workspace "$ROOT/ios/vnvsiteapp.xcworkspace" -scheme vnvsiteapp \
+  -configuration Debug -destination "id=$UDID" -derivedDataPath "$DERIVED" \
+  -quiet "$@" build
+
+xcrun simctl install "$UDID" "$APP"
+xcrun simctl launch "$UDID" "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")"
