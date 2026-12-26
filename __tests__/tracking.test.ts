@@ -1,6 +1,7 @@
 import BackgroundGeolocation from 'react-native-background-geolocation';
 import { apiClient } from '../src/services/api/client';
 import { buildConfig } from '../src/tracking/config';
+import { watchdog } from '../src/tracking/native';
 import { handleTrackingEvent, needsSetup, registerAndStart, stopTracking } from '../src/tracking/tracking';
 
 jest.mock('react-native-config', () => ({ API_BASE_URL: 'http://localhost:3999/api/v1' }));
@@ -15,6 +16,9 @@ jest.mock('@react-native-async-storage/async-storage', () => {
 jest.mock('../src/services/api/client', () => ({
   apiClient: { post: jest.fn(), delete: jest.fn() },
 }));
+jest.mock('../src/tracking/native', () => ({
+  watchdog: { arm: jest.fn(), cancel: jest.fn() },
+}));
 jest.mock('react-native-background-geolocation', () => ({
   __esModule: true,
   default: {
@@ -26,6 +30,7 @@ jest.mock('react-native-background-geolocation', () => ({
     sync: jest.fn(async () => []),
     destroyLocations: jest.fn(async () => true),
     getCurrentPosition: jest.fn(async () => ({})),
+    getState: jest.fn(async () => ({ enabled: true })),
     LogLevel: { Info: 3 },
     getProviderState: jest.fn(async () => ({ enabled: true, gps: true, status: 3 })),
     DesiredAccuracy: { High: 0 },
@@ -151,4 +156,89 @@ it('keeps tracking through server errors', async () => {
   fetchMock.mockRejectedValueOnce(new Error('offline'));
   await expect(handleTrackingEvent('heartbeat', {})).resolves.toBeUndefined();
   expect(lib.stopSchedule).not.toHaveBeenCalled();
+});
+
+it('sends each point once when a heartbeat also raises a location event', async () => {
+  await registerAndStart('u1');
+  lib.sync.mockClear();
+  lib.getCurrentPosition.mockImplementationOnce(async () => {
+    await handleTrackingEvent('location', {});
+  });
+  await handleTrackingEvent('heartbeat', {});
+  expect(lib.sync).toHaveBeenCalledTimes(1);
+});
+
+it('never runs two uploads at once, and can upload again afterwards', async () => {
+  await registerAndStart('u1');
+  lib.sync.mockClear();
+  let finish = (_: unknown[]) => {};
+  lib.sync.mockImplementationOnce(() => new Promise(resolve => (finish = resolve)));
+  const both = Promise.all([
+    handleTrackingEvent('schedule', { enabled: false }),
+    handleTrackingEvent('schedule', { enabled: false }),
+  ]);
+  await new Promise<void>(resolve => setImmediate(() => resolve()));
+  expect(lib.sync).toHaveBeenCalledTimes(1);
+  finish([]);
+  await both;
+  await handleTrackingEvent('schedule', { enabled: false });
+  expect(lib.sync).toHaveBeenCalledTimes(2);
+});
+
+it('stops when a check-in is refused', async () => {
+  await registerAndStart('u1');
+  fetchMock.mockResolvedValueOnce({ status: 401 });
+  await handleTrackingEvent('providerchange', {});
+  expect(lib.stop).toHaveBeenCalled();
+  expect(await needsSetup('u1')).toBe(true);
+});
+
+it('ignores a late refusal of a replaced token', async () => {
+  await registerAndStart('u1');
+  fetchMock.mockImplementationOnce(async () => {
+    post.mockResolvedValue({ data: { data: { token: 'newer' } } });
+    await registerAndStart('u1');
+    return { status: 401 };
+  });
+  await handleTrackingEvent('providerchange', {});
+  expect(await needsSetup('u1')).toBe(false);
+});
+
+it('builds valid JSON for a point', () => {
+  const template = buildConfig('http://x', 't').persistence?.locationTemplate as string;
+  const text = template
+    .replace('<%= timestamp %>', '2026-12-26T06:30:00.000Z')
+    .replace(/<%= [^%]+ %>/g, '1');
+  expect(Object.keys(JSON.parse(text))).toEqual([
+    'latitude', 'longitude', 'accuracy', 'speed', 'battery', 'recordedAt',
+  ]);
+});
+
+it('checks in after a silence, and watches for the next one', async () => {
+  await registerAndStart('u1');
+  jest.clearAllMocks();
+  await handleTrackingEvent('watchdog', {});
+  expect(watchdog.arm).toHaveBeenCalled();
+  expect(lib.getCurrentPosition).toHaveBeenCalled();
+  expect(lib.sync).toHaveBeenCalled();
+  expect(fetchMock).toHaveBeenCalled();
+});
+
+it('leaves the engineer alone after 9 p.m.', async () => {
+  await registerAndStart('u1');
+  jest.clearAllMocks();
+  lib.getState.mockResolvedValueOnce({ enabled: false });
+  await handleTrackingEvent('watchdog', {});
+  expect(watchdog.arm).not.toHaveBeenCalled();
+  expect(lib.getCurrentPosition).not.toHaveBeenCalled();
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it('stops watching on sign-out', async () => {
+  await registerAndStart('u1');
+  await stopTracking();
+  expect(watchdog.cancel).toHaveBeenCalled();
+  jest.clearAllMocks();
+  await handleTrackingEvent('watchdog', {});
+  expect(watchdog.arm).not.toHaveBeenCalled();
 });

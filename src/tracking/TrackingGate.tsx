@@ -20,6 +20,7 @@ import { AppButton } from '../components/AppButton';
 import { getApiErrorMessage } from '../services/api/client';
 import { useAuthStore } from '../stores/authStore';
 import { darkColors, GradientBackground } from '../theme';
+import { phoneSettings } from './native';
 
 /** iPhone is not tracked, and the library is not linked there. */
 const tracking = () => require('./tracking') as typeof import('./tracking');
@@ -68,7 +69,7 @@ const visitSettings = (open: () => Promise<unknown>) =>
     open().catch(finish);
   });
 
-const askPermissions = async (firstTime: boolean) => {
+const askPermissions = async () => {
   // Refusing any of these rejects or returns "denied". The server is told which.
   await library()
     .requestPermission()
@@ -78,30 +79,20 @@ const askPermissions = async (firstTime: boolean) => {
       PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
     ).catch(() => {});
   }
-  const { deviceSettings } = library();
-  if (
-    !(await deviceSettings.isIgnoringBatteryOptimizations().catch(() => true))
-  ) {
+  if (!(await phoneSettings.isBatteryUnrestricted())) {
     await explain(
       'Keep tracking running',
-      'On the next screen, choose "All apps", open "VNV Site" and turn off battery optimisation.',
+      'Android will ask whether VNV Site may always run in the background. Choose "Allow".',
     );
-    await visitSettings(async () =>
-      deviceSettings.show(
-        await deviceSettings.showIgnoreBatteryOptimizations(),
-      ),
-    );
+    await visitSettings(phoneSettings.askBatteryUnrestricted);
   }
-  // Without this, Android 14 and later may start and stop an hour late. There
-  // is no way to read the setting from here, so it is asked for once.
-  if (firstTime && Number(Platform.Version) >= 34) {
+  // Without this, Android 14 and later may start and stop an hour late.
+  if (!(await phoneSettings.canSetExactAlarms())) {
     await explain(
       'Start on time',
-      'On the next screen, open "VNV Site" and turn on "Allow setting alarms and reminders".',
+      'On the next screen, turn on "Allow setting alarms and reminders", then come back.',
     );
-    await Linking.sendIntent(
-      'android.settings.REQUEST_SCHEDULE_EXACT_ALARM',
-    ).catch(() => {});
+    await visitSettings(phoneSettings.openExactAlarmSettings);
   }
 };
 
@@ -154,9 +145,13 @@ export default function TrackingGate({ children }: { children: ReactNode }) {
       setError(null);
       try {
         if (register) await tracking().registerAndStart(userId);
-        await askPermissions(register);
+        await askPermissions();
+        await tracking().resetAlarms();
         await tracking().checkIn();
-        setStep((await hasAlwaysPermission()) ? 'done' : 'permission');
+        const allowed = await hasAlwaysPermission();
+        setStep(allowed ? 'done' : 'permission');
+        // Android stops asking after two refusals; only its settings are left.
+        if (!allowed && !register) await Linking.openSettings();
       } catch (failure) {
         setError(getApiErrorMessage(failure, 'Could not set up tracking'));
       } finally {

@@ -4,6 +4,8 @@
     <!-- GPS co-ordinates of the property on the visit form -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Live tracking must run all day with the app closed -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Site photos are taken only with the in-app geo camera -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="true" />
@@ -30,5 +32,7 @@
             <category android:name="android.intent.category.LAUNCHER" />
         </intent-filter>
       </activity>
+      <receiver android:name=".TrackingWatchdogReceiver" android:exported="false" />
+      <service android:name=".TrackingWatchdogService" android:exported="false" />
     </application>
 </manifest>
