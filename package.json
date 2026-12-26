@@ -27,6 +27,7 @@
     "react": "19.2.0",
     "react-hook-form": "^7.71.0",
     "react-native": "0.83.1",
+    "react-native-background-geolocation": "5.10.0",
     "react-native-camera-kit": "18.0.1",
     "react-native-compass-heading": "2.0.2",
     "react-native-config": "1.6.1",

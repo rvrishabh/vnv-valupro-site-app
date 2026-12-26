@@ -12,8 +12,14 @@ import { authStore, useAuthStore } from '../stores/authStore';
 import { darkColors } from '../theme/colors';
 import AppNavigator from './AppNavigator';
 import AuthNavigator from './AuthNavigator';
+import TrackingGate from '../tracking/TrackingGate';
 
 const Stack = createNativeStackNavigator();
+const TrackedApp = () => (
+  <TrackingGate>
+    <AppNavigator />
+  </TrackingGate>
+);
 const navigationDarkTheme = {
   ...NavigationDarkTheme,
   colors: {
@@ -47,7 +53,7 @@ export default function RootNavigator() {
           <Stack.Screen name="Splash" component={SplashScreen} />
         )}
         {status === 'unauthenticated' && <Stack.Screen name="Auth" component={AuthNavigator} />}
-        {status === 'authenticated' && <Stack.Screen name="App" component={AppNavigator} />}
+        {status === 'authenticated' && <Stack.Screen name="App" component={TrackedApp} />}
       </Stack.Navigator>
     </NavigationContainer>
   );
