@@ -31,3 +31,7 @@ export const formatDisplayDateTime = (value?: string | Date | null, fallback = '
 };
 
 export const todayIsoDate = () => format(new Date(), DATE_FORMAT.isoDate);
+
+/** `2026-02-28` yes; `2026-02-30`, `28-02-2026` no. */
+export const isRealIsoDate = (value: string) =>
+  /^\d{4}-\d{2}-\d{2}$/.test(value) && isValid(parseISO(value));

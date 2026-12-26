@@ -25,6 +25,7 @@ import { capturedPhotoStore } from '../../../stores/capturedPhotoStore';
 import { authGlass } from '../../../theme/glassSurface';
 import { pendingPhotoStore, PendingUpload, usePendingPhotos } from '../../../stores/pendingPhotoStore';
 import { darkColors } from '../../../theme/colors';
+import { createUuid } from '../../../utils/uuid.utils';
 import {
   LocalPhoto,
   MAX_SITE_VISIT_PHOTOS,
@@ -33,6 +34,7 @@ import {
 } from '../../../types/site-visit.types';
 
 const TILE_GAP = 8;
+const NO_PHOTOS: ValuationPhoto[] = [];
 
 // Uploads run one at a time: parallel multipart uploads on a weak site
 // connection mostly just time out together. Shared, so that leaving the form
@@ -46,7 +48,7 @@ type SitePhotosSectionProps = {
 };
 
 export function SitePhotosSection({ valuationId, readOnly, error }: SitePhotosSectionProps) {
-  const { data: photos = [], isLoading } = useGetValuationPhotosQuery(valuationId);
+  const { data: photos = NO_PHOTOS, isLoading, isLoadingError } = useGetValuationPhotosQuery(valuationId);
   const upload = useUploadSitePhotoMutation();
   const remove = useDeleteSitePhotoMutation();
   const pending = usePendingPhotos(valuationId);
@@ -62,9 +64,17 @@ export function SitePhotosSection({ valuationId, readOnly, error }: SitePhotosSe
   const used = sitePhotos.length + pending.filter(p => p.status === 'uploading').length;
   const remaining = Math.max(0, MAX_SITE_VISIT_PHOTOS - used);
 
+  // Photos that did reach the server although the reply was lost.
+  useEffect(() => {
+    const stored = new Set(photos.map(photo => photo.id));
+    pending
+      .filter(p => p.status === 'failed' && stored.has(p.key))
+      .forEach(p => pendingPhotoStore.remove(valuationId, p.key));
+  }, [photos, pending, valuationId]);
+
   const uploadOne = async (item: PendingUpload) => {
     try {
-      await upload.mutateAsync({ valuationId, photo: item });
+      await upload.mutateAsync({ valuationId, photo: item, uploadId: item.key });
       pendingPhotoStore.remove(valuationId, item.key);
     } catch (uploadError) {
       pendingPhotoStore.setStatus(
@@ -83,7 +93,7 @@ export function SitePhotosSection({ valuationId, readOnly, error }: SitePhotosSe
   const enqueue = (photo: LocalPhoto) => {
     const item: PendingUpload = {
       ...photo,
-      key: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      key: createUuid(),
       status: 'uploading',
     };
     pendingPhotoStore.add(valuationId, item);
@@ -177,7 +187,7 @@ export function SitePhotosSection({ valuationId, readOnly, error }: SitePhotosSe
     <SectionCard
       title="Site photos"
       icon="camera-outline"
-      meta={`${sitePhotos.length} / ${MAX_SITE_VISIT_PHOTOS}`}
+      meta={isLoadingError ? undefined : `${sitePhotos.length} / ${MAX_SITE_VISIT_PHOTOS}`}
     >
       {!readOnly ? (
         <Text style={styles.hint}>
@@ -186,6 +196,12 @@ export function SitePhotosSection({ valuationId, readOnly, error }: SitePhotosSe
           time and upload as soon as they are taken. With no signal, keep shooting or add from your
           gallery and tap Retry when you are back online. The office chooses which photos go into
           the report.
+        </Text>
+      ) : null}
+
+      {isLoadingError ? (
+        <Text style={styles.hint}>
+          Could not load the photos already at the office. They will show when you are back online.
         </Text>
       ) : null}
 

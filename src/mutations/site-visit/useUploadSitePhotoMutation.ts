@@ -7,6 +7,11 @@ import { LocalPhoto, PhotoSection, ValuationPhoto } from '../../types/site-visit
 export type UploadSitePhotoPayload = {
   valuationId: string;
   photo: LocalPhoto;
+  /**
+   * Names this photo on the server, so that sending it again after a lost
+   * reply returns the stored one instead of adding a duplicate.
+   */
+  uploadId?: string;
   section?: PhotoSection;
 };
 
@@ -22,9 +27,13 @@ export const useUploadSitePhotoMutation = () => {
     mutationFn: async ({
       valuationId,
       photo,
+      uploadId,
       section = 'SITE_VISIT',
     }: UploadSitePhotoPayload): Promise<ValuationPhoto[]> => {
       const formData = new FormData();
+      if (uploadId) {
+        formData.append('uploadId', uploadId);
+      }
       formData.append('files', {
         uri: photo.uri,
         type: photo.type,
@@ -42,7 +51,8 @@ export const useUploadSitePhotoMutation = () => {
         throw new Error(getApiErrorMessage(error, 'Photo upload failed'));
       }
     },
-    onSuccess: (_data, variables) => {
+    // After a failure too: the photo may have arrived although the reply did not.
+    onSettled: (_data, _error, variables) => {
       queryClient.invalidateQueries({
         queryKey: caseQueryKeys.photos(variables.valuationId),
       });

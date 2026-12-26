@@ -8,6 +8,7 @@ import React, { useEffect, useRef } from 'react';
 import { useAuthBootstrap } from '../queries/auth/useAuthBootstrap';
 import SplashScreen from '../screens/SplashScreen';
 import { setOnAuthFailure } from '../services/api/client';
+import { clearCaseCache } from '../services/storage/caseCacheStorage';
 import { authStore, useAuthStore } from '../stores/authStore';
 import { darkColors } from '../theme/colors';
 import AppNavigator from './AppNavigator';
@@ -45,6 +46,13 @@ export default function RootNavigator() {
 
     return () => setOnAuthFailure(null);
   }, []);
+
+  // Also covers a session ended by the office, not only the sign-out button.
+  useEffect(() => {
+    if (status === 'unauthenticated') {
+      clearCaseCache().catch(() => undefined);
+    }
+  }, [status]);
 
   return (
     <NavigationContainer ref={navigationRef} theme={navigationDarkTheme}>

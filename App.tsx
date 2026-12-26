@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import * as React from 'react';
 import { StatusBar, StyleSheet, View } from 'react-native';
 import { PaperProvider } from 'react-native-paper';
@@ -7,6 +7,7 @@ import ToastManager from 'toastify-react-native';
 import './global.css';
 import RootNavigator from './src/navigation/RootNavigator';
 import { warmBackend } from './src/services/api/client';
+import { queryClient } from './src/services/queryClient';
 import { applyGlobalFont, darkColors, darkPaperTheme } from './src/theme';
 
 applyGlobalFont();
@@ -14,18 +15,6 @@ applyGlobalFont();
 // Kick the backend awake the instant the app opens — see warmBackend's own
 // comment for why (the free-tier host sleeps when idle).
 warmBackend();
-
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      // A cold backend can outlast one retry; a second one (same backoff:
-      // 1s, then 2s) covers most of what we've seen without piling up
-      // requests for a server that's genuinely down.
-      retry: 2,
-      staleTime: 30_000,
-    },
-  },
-});
 
 export default function App() {
   return (

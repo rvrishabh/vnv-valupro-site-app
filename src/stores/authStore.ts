@@ -43,6 +43,10 @@ export const authStore = {
   },
   /** Stored session kept while the device is offline at launch. */
   markAuthenticatedOffline: () => {
+    // The engineer may have signed out while the check was still running.
+    if (!state.user) {
+      return;
+    }
     setState({ status: 'authenticated', isHydrated: true });
   },
   setUser: async (user: AuthUser) => {

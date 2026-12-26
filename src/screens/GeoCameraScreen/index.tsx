@@ -3,6 +3,8 @@ import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react
 import {
   ActivityIndicator,
   Alert,
+  AppState,
+  BackHandler,
   Image,
   Linking,
   Pressable,
@@ -23,7 +25,7 @@ import { useLiveLocation } from '../../hooks/useLiveLocation';
 import { AppStackParamList } from '../../navigation/types';
 import { capturedPhotoStore } from '../../stores/capturedPhotoStore';
 import { darkColors } from '../../theme/colors';
-import { requestGeoCameraPermissions } from '../../utils/permissions';
+import { hasGeoCameraPermissions, requestGeoCameraPermissions } from '../../utils/permissions';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'GeoCamera'>;
 
@@ -100,6 +102,28 @@ function GeoCameraScreenContent({ route, navigation }: Props) {
       setPermission((await requestGeoCameraPermissions()) ? 'granted' : 'denied');
     })();
   }, []);
+
+  // Allowed in Settings: open the camera on return, without a second visit.
+  useEffect(() => {
+    if (permission !== 'denied') {
+      return;
+    }
+    const subscription = AppState.addEventListener('change', async state => {
+      if (state === 'active' && (await hasGeoCameraPermissions())) {
+        setPermission('granted');
+      }
+    });
+    return () => subscription.remove();
+  }, [permission]);
+
+  // Leaving while a shot is being stamped would lose it.
+  useEffect(() => {
+    if (!busy) {
+      return;
+    }
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => true);
+    return () => subscription.remove();
+  }, [busy]);
 
   const left = remaining - taken.length;
   const gpsReady = !!location && location.accuracy <= MAX_ACCURACY_METRES;
@@ -231,7 +255,7 @@ function GeoCameraScreenContent({ route, navigation }: Props) {
       ) : null}
 
       <SafeAreaView edges={['top']} style={styles.topBar}>
-        <Pressable onPress={() => navigation.goBack()} hitSlop={12} accessibilityLabel="Close camera" style={styles.roundButton}>
+        <Pressable onPress={() => navigation.goBack()} disabled={busy} hitSlop={12} accessibilityLabel="Close camera" style={styles.roundButton}>
           <MaterialCommunityIcons name="close" size={24} color="#FFFFFF" />
         </Pressable>
         <View style={styles.gpsChip}>
@@ -335,7 +359,7 @@ function GeoCameraScreenContent({ route, navigation }: Props) {
         <View style={styles.sideSlot}>
           <Text style={styles.remaining}>{left} left</Text>
           {taken.length ? (
-            <Pressable onPress={() => navigation.goBack()} hitSlop={8}>
+            <Pressable onPress={() => navigation.goBack()} disabled={busy} hitSlop={8}>
               <Text style={styles.done}>Done</Text>
             </Pressable>
           ) : null}

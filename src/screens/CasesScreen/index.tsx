@@ -1,6 +1,7 @@
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import React, { useMemo, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -21,7 +22,10 @@ import { EmptyState } from '../../components/EmptyState';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { useLogoutMutation } from '../../mutations/auth/useLogoutMutation';
 import { AppStackParamList } from '../../navigation/types';
+import { caseQueryKeys } from '../../queries/cases/caseQueryKeys';
 import { useGetAssignedCasesInfiniteQuery } from '../../queries/cases/useGetAssignedCasesInfiniteQuery';
+import { caseByIdOptions } from '../../queries/cases/useGetCaseByIdQuery';
+import { valuationPhotosOptions } from '../../queries/cases/useGetValuationPhotosQuery';
 import { useAuthStore } from '../../stores/authStore';
 import { authGlass, glassCardStyles, glassPanel } from '../../theme/glassSurface';
 import { darkColors } from '../../theme/colors';
@@ -32,6 +36,10 @@ import { CaseListSkeleton } from './components/CaseListSkeleton';
 
 type Tab = 'pending' | 'submitted';
 
+const CASES_PAGE_SIZE = 100;
+const MAX_LISTED_CASES = 1000;
+const MAX_OFFLINE_CASES = 20;
+
 const TABS: { key: Tab; label: string }[] = [
   { key: 'pending', label: 'To visit' },
   { key: 'submitted', label: 'Submitted' },
@@ -41,6 +49,7 @@ export default function CasesScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
   const user = useAuthStore(s => s.user);
   const logout = useLogoutMutation();
+  const queryClient = useQueryClient();
   const [tab, setTab] = useState<Tab>('pending');
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search.trim(), 400);
@@ -83,10 +92,11 @@ export default function CasesScreen() {
     error,
     refetch,
     isRefetching,
+    isFetching,
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
-  } = useGetAssignedCasesInfiniteQuery({ limit: 30, search: debouncedSearch || undefined });
+  } = useGetAssignedCasesInfiniteQuery({ limit: CASES_PAGE_SIZE, search: debouncedSearch || undefined });
 
   // The backend filters on one status at a time, while "to visit" spans
   // several — so the split into tabs happens on the engineer's own list.
@@ -102,6 +112,30 @@ export default function CasesScreen() {
     });
     return groups;
   }, [cases]);
+
+  // The split into tabs needs the whole list: a visit older than the first page
+  // would otherwise be missing from "To visit" and from the count.
+  useEffect(() => {
+    if (hasNextPage && !isFetching && !isError && cases.length < MAX_LISTED_CASES) {
+      fetchNextPage();
+    }
+  }, [hasNextPage, isFetching, isError, cases.length, fetchNextPage]);
+
+  // Loads the open visits in full, so they can be continued with no signal.
+  useEffect(() => {
+    if (isFetching || isError) {
+      return;
+    }
+    pending.slice(0, MAX_OFFLINE_CASES).forEach(({ id, updatedAt }) => {
+      const loadedAt = queryClient.getQueryState(caseQueryKeys.byId(id))?.dataUpdatedAt ?? 0;
+      if (loadedAt < Date.parse(updatedAt)) {
+        queryClient
+          .fetchQuery(caseByIdOptions(id))
+          .then(({ report }) => report && queryClient.prefetchQuery(valuationPhotosOptions(report.id)))
+          .catch(() => undefined);
+      }
+    });
+  }, [pending, isFetching, isError, queryClient]);
 
   const visible = tab === 'pending' ? pending : submitted;
 
@@ -211,6 +245,13 @@ export default function CasesScreen() {
               fetchNextPage();
             }
           }}
+          ListHeaderComponent={
+            isError ? (
+              <Text style={styles.offline}>
+                Could not refresh. Showing the cases saved on this phone.
+              </Text>
+            ) : null
+          }
           ListFooterComponent={
             isFetchingNextPage ? <ActivityIndicator color={darkColors.primary} /> : null
           }
@@ -238,6 +279,7 @@ export default function CasesScreen() {
 }
 
 const styles = StyleSheet.create({
+  offline: { color: darkColors.warning, fontSize: 13, marginBottom: 12 },
   flex: { flex: 1 },
   header: {
     flexDirection: 'row',

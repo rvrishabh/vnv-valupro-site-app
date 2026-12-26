@@ -17,7 +17,7 @@ import {
 const BASE_URL = Config.API_BASE_URL;
 
 let onAuthFailureHandler: (() => void) | null = null;
-let refreshPromise: Promise<string> | null = null;
+let refreshPromise: Promise<AuthResponse> | null = null;
 
 type RetriableRequest = AxiosRequestConfig & {
   _retry?: boolean;
@@ -124,21 +124,32 @@ export const isSessionRejected = (error: unknown): boolean => {
  * cookie). The backend re-checks that the account is still active/approved,
  * so a deactivated engineer is signed out on their next refresh.
  */
-export const refreshSession = async (): Promise<AuthResponse> => {
+const requestSession = async (): Promise<AuthResponse> => {
   const refreshToken = await getRefreshToken();
   if (!refreshToken) {
     throw new Error(NO_SESSION_MESSAGE);
   }
 
-  const { data } = await authlessClient.post<ApiEnvelope<AuthResponse>>(
-    '/auth/refresh',
-    { refreshToken },
-  );
+  // The engineer may sign out, or in again, while the request is running. Its
+  // answer, good or bad, then says nothing about the session there is now.
+  const assertStillCurrent = async () => {
+    if ((await getRefreshToken()) !== refreshToken) {
+      throw new Error('The session changed during the refresh');
+    }
+  };
+
+  const { data } = await authlessClient
+    .post<ApiEnvelope<AuthResponse>>('/auth/refresh', { refreshToken })
+    .catch(async error => {
+      await assertStillCurrent();
+      throw error;
+    });
 
   const session = data?.data;
   if (!session?.accessToken || !session?.refreshToken) {
     throw new Error('Invalid refresh response');
   }
+  await assertStillCurrent();
 
   await Promise.all([
     setTokens(session.accessToken, session.refreshToken),
@@ -146,6 +157,29 @@ export const refreshSession = async (): Promise<AuthResponse> => {
   ]);
 
   return session;
+};
+
+/** One refresh at a time, shared by the launch check and every request that hit a 401. */
+export const refreshSession = (): Promise<AuthResponse> => {
+  if (!refreshPromise) {
+    refreshPromise = requestSession().finally(() => {
+      refreshPromise = null;
+    });
+  }
+  return refreshPromise;
+};
+
+/**
+ * Tells the server to stop accepting this sign-in. Best effort: signing out
+ * must also work with no signal.
+ */
+export const revokeSession = async () => {
+  const token = await getAccessToken();
+  if (token) {
+    authlessClient
+      .post('/auth/logout', {}, { headers: { Authorization: `Bearer ${token}` } })
+      .catch(() => undefined);
+  }
 };
 
 apiClient.interceptors.request.use(
@@ -186,16 +220,7 @@ apiClient.interceptors.response.use(
     originalRequest._retry = true;
 
     try {
-      // Single in-flight refresh shared by every request that hit a 401.
-      if (!refreshPromise) {
-        refreshPromise = refreshSession()
-          .then(session => session.accessToken)
-          .finally(() => {
-            refreshPromise = null;
-          });
-      }
-
-      const nextAccessToken = await refreshPromise;
+      const { accessToken: nextAccessToken } = await refreshSession();
       originalRequest.headers = {
         ...(originalRequest.headers ?? {}),
         Authorization: `Bearer ${nextAccessToken}`,

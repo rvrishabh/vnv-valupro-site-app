@@ -97,6 +97,9 @@ export default function SiteVisitScreen({ route, navigation }: Props) {
   const save = useSaveSiteVisitMutation();
   const scrollRef = useRef<ScrollView>(null);
   const submittedRef = useRef(false);
+  const fillingRef = useRef(false);
+  const typedRef = useRef(false);
+  const shownVersion = useRef<string | undefined>(undefined);
   const [ready, setReady] = useState(false);
   const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
   const [photoError, setPhotoError] = useState<string | undefined>();
@@ -120,9 +123,12 @@ export default function SiteVisitScreen({ route, navigation }: Props) {
   const propertySubType = useWatch({ control, name: 'propertySubType' });
   const isFlat = propertySubType === 'Flat / Apartment' || propertySubType === 'Builder Floor';
 
-  // Pick the newer of the phone draft and what the server has, once per case.
+  // Pick the newer of the phone draft and what the server has: once per case,
+  // and again if a newer saved form arrives before anything was typed (the
+  // case shown first can be an older copy kept on the phone).
+  const savedOnServer = (item?.report?.siteVisit as { savedAt?: string } | null)?.savedAt;
   useEffect(() => {
-    if (!item || ready) {
+    if (!item || (ready && (typedRef.current || shownVersion.current === savedOnServer))) {
       return;
     }
     let cancelled = false;
@@ -131,17 +137,20 @@ export default function SiteVisitScreen({ route, navigation }: Props) {
       const draft = editable ? await getSiteVisitDraft(item.id) : null;
       const serverSavedAt = (item.report?.siteVisit as { savedAt?: string } | null)?.savedAt;
       const useDraft = draft && (!serverSavedAt || draft.savedAt > serverSavedAt);
-      if (cancelled) {
+      if (cancelled || typedRef.current) {
         return;
       }
+      shownVersion.current = savedOnServer;
+      fillingRef.current = true;
       reset(useDraft ? { ...serverValues, ...draft.values } : serverValues);
+      fillingRef.current = false;
       setDraftSavedAt(useDraft ? draft.savedAt : null);
       setReady(true);
     })();
     return () => {
       cancelled = true;
     };
-  }, [item, ready, editable, reset]);
+  }, [item, ready, editable, reset, savedOnServer]);
 
   // Local autosave — nothing typed at a site with no signal should be lost.
   useEffect(() => {
@@ -165,6 +174,11 @@ export default function SiteVisitScreen({ route, navigation }: Props) {
         .catch(() => undefined);
     };
     const subscription = watch(() => {
+      // Only what the engineer typed is a draft.
+      if (fillingRef.current) {
+        return;
+      }
+      typedRef.current = true;
       if (handle) {
         clearTimeout(handle);
       }

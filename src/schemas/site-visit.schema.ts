@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isRealIsoDate, todayIsoDate } from '../utils/date.utils';
 
 /**
  * The VNV Engineers paper visit form, field for field. Everything the engineer
@@ -116,7 +117,12 @@ export const floorSchema = z.object({
 });
 
 export const siteVisitSchema = z.object({
-  visitDate: z.string().min(1, 'Visit date is required'),
+  visitDate: z
+    .string()
+    .trim()
+    .min(1, 'Visit date is required')
+    .refine(isRealIsoDate, 'Enter a real date as YYYY-MM-DD')
+    .refine(v => !isRealIsoDate(v) || v <= todayIsoDate(), 'The visit date cannot be in the future'),
   bankName: optionalText,
   ownerName: z.string().trim().min(1, 'Owner / firm name is required'),
   addressAsPerSite: z.string().trim().min(1, 'Address as per site is required'),
